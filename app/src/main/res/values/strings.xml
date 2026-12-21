@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">Ri Voice</string>
+    <string name="accessibility_service_label">Ri Voice Operator</string>
+    <string name="accessibility_service_description">Lets Ri execute spoken Bengali commands such as opening apps, tapping visible controls, scrolling, navigating back or home, and pasting dictated text into focused input fields.</string>
+
+    <string name="notification_channel_name">Floating Operator</string>
+    <string name="notification_channel_desc">Keeps the draggable Ri Bengali voice bubble active above other apps.</string>
+    <string name="notification_title">Ri Voice Operator Active</string>
+    <string name="notification_text">Tap the floating bubble to listen or hold for transcript controls.</string>
+    <string name="notification_action_stop">Hide</string>
+
+    <string name="cd_floating_bubble">Ri floating voice assistant bubble</string>
+    <string name="overlay_card_title">Ri Voice · বাংলা</string>
+    <string name="overlay_status_ready">Tap bubble to listen, or type a Bengali command below.</string>
+    <string name="overlay_input_hint">বাংলায় বলুন বা লিখুন… (যেমন: ইউটিউব খোলো)</string>
+    <string name="overlay_btn_mic">বলুন</string>
+    <string name="overlay_btn_copy">কপি</string>
+    <string name="overlay_btn_run">চালান</string>
+    <string name="overlay_btn_paste">বক্সে দিন</string>
+    <string name="overlay_btn_dismiss">লুকান</string>
+    <string name="overlay_listening_toast">শুনছি… বাংলায় বলুন</string>
+    <string name="toast_copied_bengali">কপি হয়েছে</string>
+
+    <string name="state_idle">IDLE</string>
+    <string name="state_listening">LISTENING</string>
+    <string name="state_processing">PROCESSING</string>
+    <string name="state_done">DONE</string>
+
+    <string name="hero_subtitle">Offline-first Bengali Voice Operator</string>
+    <string name="tab_operator">Operator</string>
+    <string name="tab_aliases">Aliases</string>
+    <string name="tab_logs">Logs</string>
+    <string name="engine_label_offline">Offline · Local STT</string>
+    <string name="btn_start_bubble">Start Floating Bubble</string>
+    <string name="btn_stop_bubble">Stop Floating Bubble</string>
+    <string name="btn_open_settings">Open Settings</string>
+    <string name="btn_grant">Grant</string>
+    <string name="btn_simulate">Run Command</string>
+    <string name="btn_copy_text">Copy</string>
+    <string name="btn_save_alias">Save Alias</string>
+    <string name="btn_clear_logs">Clear Logs</string>
+</resources>

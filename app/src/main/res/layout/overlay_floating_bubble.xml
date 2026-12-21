@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bubble_root"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:padding="6dp">
+
+    <!-- Pulsing halo ring visible in LISTENING / PROCESSING states -->
+    <View
+        android:id="@+id/bubble_pulse_ring"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:alpha="0.0"
+        android:background="@drawable/bg_bubble_ring_listening" />
+
+    <!-- Main circular robot mascot bubble -->
+    <FrameLayout
+        android:id="@+id/bubble_circle"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_bubble_ring_idle"
+        android:contentDescription="@string/cd_floating_bubble"
+        android:elevation="8dp">
+
+        <ImageView
+            android:id="@+id/bubble_robot_icon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/cd_floating_bubble"
+            android:src="@drawable/ic_robot_buddy" />
+
+        <!-- Small state status dot -->
+        <View
+            android:id="@+id/bubble_status_dot"
+            android:layout_width="11dp"
+            android:layout_height="11dp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="5dp"
+            android:background="@drawable/bg_bubble_ring_idle" />
+    </FrameLayout>
+
+</FrameLayout>

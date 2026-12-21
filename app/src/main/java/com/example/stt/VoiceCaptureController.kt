@@ -1,0 +1,319 @@
+package com.example.stt
+
+import android.content.Context
+import com.example.accessibility.AccessibilityBridge
+import com.example.data.BubbleVisualState
+import com.example.data.OperatorPreferences
+import com.example.data.OperatorStateBus
+import com.example.data.SttEngineMode
+import com.example.input.TextInjector
+import com.example.parser.BengaliCommandParser
+import com.example.parser.VoiceIntent
+import com.example.registry.AppAliasRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class CommandExecutionOutcome(
+    val rawText: String,
+    val intent: VoiceIntent,
+    val intentLabel: String,
+    val success: Boolean,
+    val message: String,
+    val shouldOpenTranscriptCard: Boolean = false,
+    val shouldLaunchPopupFallback: Boolean = false
+)
+
+class VoiceCaptureController(
+    private val context: Context,
+    private val sherpaEngine: SherpaOnnxEngine = SherpaOnnxEngine()
+) {
+    private val prefs = OperatorPreferences(context)
+    private val recorder = AudioRecorderHelper(context)
+    private val systemRecognizer = AndroidSpeechRecognizerEngine(context)
+    private val aliasRegistry = AppAliasRegistry(context)
+    private val activeCapture = AtomicBoolean(false)
+
+    val isRecording: Boolean
+        get() = activeCapture.get() || recorder.isRecording || systemRecognizer.isListening
+
+    fun isSystemRecognizerAvailable(): Boolean = systemRecognizer.isAvailable()
+
+    fun systemDiagnostics(): SystemSpeechDiagnostics = systemRecognizer.diagnostics()
+
+    fun inspectCurrentModel(): ModelInspection {
+        val dir = prefs.getModelDir()
+        return sherpaEngine.inspectModelDir(dir)
+    }
+
+    fun initializeEngine(): Boolean {
+        return sherpaEngine.initialize(prefs.getModelDir())
+    }
+
+    fun resolveActiveEngineLabel(): String {
+        return when (prefs.getEngineMode()) {
+            SttEngineMode.SYSTEM_BN -> "System/Google (${prefs.getSpeechLocale()})"
+            SttEngineMode.SHERPA_LOCAL -> "Sherpa-ONNX (100% Offline)"
+            SttEngineMode.AUTO -> {
+                val inspection = sherpaEngine.inspectModelDir(prefs.getModelDir())
+                if (inspection.readiness == EngineReadiness.READY) {
+                    "Offline Auto · Sherpa-ONNX"
+                } else {
+                    "Offline Auto · On-Device (${prefs.getSpeechLocale()})"
+                }
+            }
+        }
+    }
+
+    fun stopRecording() {
+        recorder.requestStop()
+        systemRecognizer.stopListening()
+    }
+
+    fun cancelRecording() {
+        recorder.requestStop()
+        systemRecognizer.cancel()
+        activeCapture.set(false)
+        OperatorStateBus.setLiveAmplitude(0f)
+        OperatorStateBus.setBubbleState(BubbleVisualState.IDLE)
+    }
+
+    suspend fun captureAndProcess(
+        source: String = "VOICE",
+        onAmplitude: (Float) -> Unit = {},
+        onPartialResult: (String) -> Unit = {}
+    ): CommandExecutionOutcome {
+        OperatorStateBus.ensureInitialized(context)
+
+        if (!recorder.hasMicPermission()) {
+            val msg = "মাইক্রোফোন অনুমতি দেওয়া নেই। ড্যাশবোর্ডে Microphone Grant করুন।"
+            OperatorStateBus.setBubbleState(BubbleVisualState.IDLE)
+            OperatorStateBus.setStatusMessage(msg)
+            OperatorStateBus.appendLog(source, "", "PERMISSION", msg, false)
+            return CommandExecutionOutcome(
+                rawText = "",
+                intent = VoiceIntent.DictateCopy(""),
+                intentLabel = "PERMISSION",
+                success = false,
+                message = msg,
+                shouldOpenTranscriptCard = true
+            )
+        }
+
+        if (!activeCapture.compareAndSet(false, true)) {
+            stopRecording()
+            return CommandExecutionOutcome(
+                rawText = "",
+                intent = VoiceIntent.DictateCopy(""),
+                intentLabel = "STOPPING",
+                success = false,
+                message = "শোনা বন্ধ হচ্ছে…",
+                shouldOpenTranscriptCard = false
+            )
+        }
+
+        try {
+            val mode = prefs.getEngineMode()
+            val localeTag = prefs.getSpeechLocale()
+            val sherpaInspection = sherpaEngine.inspectModelDir(prefs.getModelDir())
+            val useSherpa = when (mode) {
+                SttEngineMode.SHERPA_LOCAL -> true
+                SttEngineMode.SYSTEM_BN -> false
+                SttEngineMode.AUTO -> sherpaInspection.readiness == EngineReadiness.READY
+            }
+            val strictOffline = mode == SttEngineMode.AUTO
+
+            OperatorStateBus.setLivePartialTranscript("")
+            OperatorStateBus.setLiveAmplitude(0f)
+            OperatorStateBus.setBubbleState(BubbleVisualState.LISTENING)
+
+            val transcription = if (useSherpa) {
+                OperatorStateBus.setStatusMessage("শুনছি (Sherpa-ONNX 16kHz Offline)… বাংলায় বলুন")
+                val audioResult = recorder.recordUntilSilenceOrStop(
+                    onAmplitude = { level ->
+                        OperatorStateBus.setLiveAmplitude(level)
+                        onAmplitude(level)
+                    }
+                )
+                val pcm = audioResult.getOrElse { error ->
+                    val msg = "অডিও রেকর্ডিং সমস্যা: ${error.message ?: "unknown error"}"
+                    OperatorStateBus.setBubbleState(BubbleVisualState.IDLE)
+                    OperatorStateBus.setStatusMessage(msg)
+                    OperatorStateBus.setLiveAmplitude(0f)
+                    OperatorStateBus.appendLog(source, "", "AUDIO_ERROR", msg, false)
+                    return CommandExecutionOutcome(
+                        rawText = "",
+                        intent = VoiceIntent.DictateCopy(""),
+                        intentLabel = "AUDIO_ERROR",
+                        success = false,
+                        message = msg,
+                        shouldOpenTranscriptCard = true
+                    )
+                }
+
+                OperatorStateBus.setLiveAmplitude(0f)
+                OperatorStateBus.setBubbleState(BubbleVisualState.PROCESSING)
+                OperatorStateBus.setStatusMessage("অফলাইন বাংলা ডিকোড করছি…")
+
+                withContext(Dispatchers.IO) {
+                    sherpaEngine.initialize(prefs.getModelDir())
+                    sherpaEngine.transcribePcm(pcm)
+                }
+            } else {
+                OperatorStateBus.setStatusMessage(
+                    if (strictOffline) "শুনছি (Strict Offline · $localeTag)…"
+                    else "শুনছি ($localeTag)… বাংলায় বলুন"
+                )
+                val result = systemRecognizer.listenOnce(
+                    localeTag = localeTag,
+                    preferOffline = strictOffline,
+                    strictOfflineOnly = strictOffline,
+                    onReady = {
+                        OperatorStateBus.setBubbleState(BubbleVisualState.LISTENING)
+                        OperatorStateBus.setStatusMessage(
+                            if (strictOffline) "এখন বাংলায় বলুন (Offline · $localeTag)…"
+                            else "এখন বাংলায় বলুন ($localeTag)…"
+                        )
+                    },
+                    onPartialResult = { partial ->
+                        OperatorStateBus.setLivePartialTranscript(partial)
+                        OperatorStateBus.setTranscript(partial, "শুনছি: $partial")
+                        onPartialResult(partial)
+                    },
+                    onAmplitude = { level ->
+                        OperatorStateBus.setLiveAmplitude(level)
+                        onAmplitude(level)
+                    }
+                )
+                OperatorStateBus.setLiveAmplitude(0f)
+                if (result.success) {
+                    OperatorStateBus.setBubbleState(BubbleVisualState.PROCESSING)
+                }
+                result
+            }
+
+            if (!transcription.success || transcription.text.isBlank()) {
+                val popupRequested = transcription.statusMessage.startsWith(
+                    AndroidSpeechRecognizerEngine.POPUP_FALLBACK_PREFIX
+                )
+                val cleanMessage = transcription.statusMessage.removePrefix(
+                    AndroidSpeechRecognizerEngine.POPUP_FALLBACK_PREFIX
+                )
+                OperatorStateBus.setBubbleState(BubbleVisualState.IDLE)
+                OperatorStateBus.setStatusMessage(cleanMessage)
+                OperatorStateBus.appendLog(
+                    source = source,
+                    rawText = if (transcription.durationMs > 0L) "(${transcription.durationMs}ms)" else "",
+                    intentLabel = if (popupRequested) "POPUP_FALLBACK" else "STT_ERROR",
+                    resultMessage = cleanMessage,
+                    success = false
+                )
+                return CommandExecutionOutcome(
+                    rawText = "",
+                    intent = VoiceIntent.DictateCopy(""),
+                    intentLabel = if (popupRequested) "POPUP_FALLBACK" else "STT_ERROR",
+                    success = false,
+                    message = cleanMessage,
+                    shouldOpenTranscriptCard = !popupRequested,
+                    shouldLaunchPopupFallback = popupRequested
+                )
+            }
+
+            OperatorStateBus.setLivePartialTranscript(transcription.text)
+            return executeTextCommand(text = transcription.text, source = source)
+        } finally {
+            OperatorStateBus.setLiveAmplitude(0f)
+            activeCapture.set(false)
+        }
+    }
+
+    fun executeTextCommand(
+        text: String,
+        source: String = "COMMAND"
+    ): CommandExecutionOutcome {
+        OperatorStateBus.ensureInitialized(context)
+        val normalized = BengaliCommandParser.normalize(text)
+        val intent = BengaliCommandParser.parse(normalized)
+        val intentLabel = BengaliCommandParser.formatIntentLabel(intent)
+
+        if (normalized.isEmpty()) {
+            val msg = "প্রথমে কোনো বাংলা কমান্ড বলুন বা লিখুন।"
+            OperatorStateBus.setStatusMessage(msg)
+            return CommandExecutionOutcome(
+                rawText = "",
+                intent = intent,
+                intentLabel = intentLabel,
+                success = false,
+                message = msg,
+                shouldOpenTranscriptCard = true
+            )
+        }
+
+        val (ok, message, showCard) = when (intent) {
+            is VoiceIntent.OpenApp -> {
+                val res = aliasRegistry.launchApp(intent.target)
+                Triple(res.first, res.second, !res.first)
+            }
+
+            is VoiceIntent.ClickTarget -> {
+                val res = AccessibilityBridge.clickByLabel(intent.label)
+                Triple(res.first, res.second, !res.first)
+            }
+
+            is VoiceIntent.Scroll -> {
+                val res = AccessibilityBridge.scroll(intent.direction)
+                Triple(res.first, res.second, !res.first)
+            }
+
+            is VoiceIntent.GlobalAction -> {
+                val res = AccessibilityBridge.performGlobal(intent.type)
+                Triple(res.first, res.second, !res.first)
+            }
+
+            is VoiceIntent.DictateCopy -> {
+                val shouldInject = intent.preferInject || prefs.isAutoInjectDictation()
+                if (shouldInject) {
+                    val res = AccessibilityBridge.injectText(intent.text)
+                    if (!res.first) {
+                        TextInjector.copyToClipboard(context, intent.text)
+                    }
+                    Triple(true, res.second, true)
+                } else {
+                    val copied = TextInjector.copyToClipboard(context, intent.text)
+                    val msg = if (copied) {
+                        "কপি হয়েছে: '${intent.text}'"
+                    } else {
+                        "লেখা প্রস্তুত আছে।"
+                    }
+                    Triple(true, msg, true)
+                }
+            }
+        }
+
+        OperatorStateBus.setTranscript(normalized, message)
+        OperatorStateBus.setBubbleState(if (ok) BubbleVisualState.DONE else BubbleVisualState.IDLE)
+        OperatorStateBus.appendLog(
+            source = source,
+            rawText = normalized,
+            intentLabel = intentLabel,
+            resultMessage = message,
+            success = ok
+        )
+
+        return CommandExecutionOutcome(
+            rawText = normalized,
+            intent = intent,
+            intentLabel = intentLabel,
+            success = ok,
+            message = message,
+            shouldOpenTranscriptCard = showCard
+        )
+    }
+
+    fun release() {
+        activeCapture.set(false)
+        recorder.requestStop()
+        systemRecognizer.release()
+        sherpaEngine.release()
+    }
+}

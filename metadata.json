@@ -1,0 +1,6 @@
+{
+  "name": "Ri Voice",
+  "description": "Offline-first floating Bengali voice operator with Accessibility actions and one-tap dictation copy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#080F1D</color>
+    <color name="slate_surface">#0F1624</color>
+    <color name="cyan_accent">#22D3EE</color>
+    <color name="gold_accent">#F5C542</color>
+    <color name="emerald_ok">#34D399</color>
+    <color name="rose_warn">#FB7185</color>
+</resources>

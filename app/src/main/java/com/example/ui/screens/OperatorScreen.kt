@@ -1,0 +1,827 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.BubbleVisualState
+import com.example.data.SttEngineMode
+import com.example.stt.EngineReadiness
+import com.example.ui.DashboardUiState
+import com.example.ui.components.OperatorCard
+import com.example.ui.components.PermissionRow
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.EmeraldOk
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.OnCyan
+import com.example.ui.theme.RoseWarn
+import com.example.ui.theme.SlateSurface
+import com.example.ui.theme.SlateSurfaceHigh
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun OperatorScreen(
+    state: DashboardUiState,
+    bubbleState: BubbleVisualState,
+    isOverlayRunning: Boolean,
+    isAccessibilityConnected: Boolean,
+    lastStatusMessage: String,
+    livePartialTranscript: String,
+    liveAmplitude: Float,
+    onToggleOverlay: () -> Unit,
+    onShowOverlayCard: () -> Unit,
+    onRequestOverlayPermission: () -> Unit,
+    onRequestMicPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onRequestAccessibilityPermission: () -> Unit,
+    onRequestBatteryOptimization: () -> Unit,
+    onSimulatorInputChange: (String) -> Unit,
+    onRunSimulator: (String?) -> Unit,
+    onCopySimulatorText: () -> Unit,
+    onSpeakBengali: () -> Unit,
+    onPopupMic: () -> Unit,
+    onEngineModeSelected: (SttEngineMode) -> Unit,
+    onSpeechLocaleSelected: (String) -> Unit,
+    onOpenOfflineSpeechSettings: () -> Unit,
+    onModelPathChange: (String) -> Unit,
+    onInspectModelDir: (String?) -> Unit,
+    onToggleAutoInject: (Boolean) -> Unit
+) {
+    val quickSamples = listOf(
+        "ইউটিউব খোলো",
+        "হোয়াটসঅ্যাপ ওপেন করো",
+        "নিচে নামো",
+        "উপরে ওঠো",
+        "পেছনে যাও",
+        "হোমে যাও",
+        "লিখো আমি ৫ মিনিটে আসছি"
+    )
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        item {
+            HeroOperatorBanner(
+                bubbleState = bubbleState,
+                isOverlayRunning = isOverlayRunning,
+                coreReady = state.permissions.coreReady,
+                lastStatusMessage = lastStatusMessage,
+                onToggleOverlay = onToggleOverlay,
+                onShowOverlayCard = onShowOverlayCard,
+                modifier = Modifier.widthIn(max = 680.dp)
+            )
+        }
+
+        item {
+            OperatorCard(modifier = Modifier.widthIn(max = 680.dp)) {
+                SectionHeader(
+                    icon = Icons.Rounded.Terminal,
+                    title = "Bengali Command Simulator",
+                    badgeText = state.simulatorPreviewIntent,
+                    badgeColor = GoldAccent
+                )
+
+                Text(
+                    text = "Test Bengali normalization, intent parsing, app launching, Accessibility actions, or clipboard copy without speaking.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickSamples.forEach { sample ->
+                        FilterChip(
+                            selected = state.simulatorInput == sample,
+                            onClick = { onSimulatorInputChange(sample) },
+                            label = {
+                                Text(
+                                    text = sample,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CyanAccent.copy(alpha = 0.2f),
+                                selectedLabelColor = CyanAccent
+                            )
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = state.simulatorInput,
+                    onValueChange = onSimulatorInputChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("simulator_input"),
+                    label = { Text("বাংলা কমান্ড বা ডিক্টেশন") },
+                    placeholder = { Text("যেমন: ইউটিউব খোলো") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyanAccent,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedLabelColor = CyanAccent,
+                        cursorColor = CyanAccent
+                    )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onSpeakBengali,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("speak_bengali_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (state.isListeningInApp) RoseWarn else CyanAccent,
+                            contentColor = ObsidianBg
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (state.isListeningInApp) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = if (state.isListeningInApp) "থামান" else "বাংলায় বলুন",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onPopupMic,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("popup_mic_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanAccent)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text("Google মাইক", maxLines = 1)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { onRunSimulator(null) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("simulate_run_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldAccent,
+                            contentColor = ObsidianBg
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(stringResource(R.string.btn_simulate), maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = onCopySimulatorText,
+                        modifier = Modifier.testTag("simulate_copy_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanAccent)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy text",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(stringResource(R.string.btn_copy_text), maxLines = 1)
+                    }
+                }
+
+                AnimatedVisibility(visible = state.isListeningInApp || (livePartialTranscript.isNotBlank() && bubbleState == BubbleVisualState.LISTENING)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CyanAccent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (livePartialTranscript.isNotBlank()) "শোনা যাচ্ছে: $livePartialTranscript" else "শুনছি… স্পষ্ট করে বাংলায় বলুন",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CyanAccent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "Mic ${(liveAmplitude * 100f).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (liveAmplitude > 0.08f) EmeraldOk else GoldAccent
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SlateSurfaceHigh)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(liveAmplitude.coerceIn(0.08f, 1f))
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(CyanAccent)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = state.simulatorResult.isNotBlank()) {
+                    val ok = state.simulatorSuccess == true
+                    val isPending = state.simulatorSuccess == null
+                    val accent = when {
+                        isPending -> CyanAccent
+                        ok -> EmeraldOk
+                        else -> RoseWarn
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isPending -> Icons.Rounded.Mic
+                                    ok -> Icons.Rounded.CheckCircle
+                                    else -> Icons.Rounded.ErrorOutline
+                                },
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = state.simulatorResult,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            OperatorCard(modifier = Modifier.widthIn(max = 680.dp)) {
+                val grantedCount = listOf(
+                    state.permissions.overlayGranted,
+                    state.permissions.micGranted,
+                    state.permissions.notificationGranted,
+                    state.permissions.accessibilityEnabled,
+                    state.permissions.batteryUnrestricted
+                ).count { it }
+
+                SectionHeader(
+                    icon = Icons.Rounded.Security,
+                    title = "System Permissions",
+                    badgeText = "$grantedCount / 5",
+                    badgeColor = if (grantedCount >= 4) EmeraldOk else CyanAccent
+                )
+
+                PermissionRow(
+                    icon = Icons.Rounded.Layers,
+                    title = "Floating Overlay",
+                    subtitle = "Display draggable Ri robot above other apps",
+                    granted = state.permissions.overlayGranted,
+                    actionLabel = "Allow",
+                    requiredForCore = true,
+                    testTag = "perm_overlay_button",
+                    onAction = onRequestOverlayPermission
+                )
+
+                PermissionRow(
+                    icon = Icons.Rounded.Mic,
+                    title = "Microphone",
+                    subtitle = "16kHz mono PCM capture for offline Bengali STT",
+                    granted = state.permissions.micGranted,
+                    actionLabel = "Grant",
+                    requiredForCore = true,
+                    testTag = "perm_mic_button",
+                    onAction = onRequestMicPermission
+                )
+
+                PermissionRow(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Notifications",
+                    subtitle = "Keeps the foreground bubble service visible",
+                    granted = state.permissions.notificationGranted,
+                    actionLabel = "Grant",
+                    requiredForCore = false,
+                    testTag = "perm_notif_button",
+                    onAction = onRequestNotificationPermission
+                )
+
+                PermissionRow(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = "Accessibility Service",
+                    subtitle = if (isAccessibilityConnected) {
+                        "Connected · clicks, scroll, back/home, and paste ready"
+                    } else {
+                        "Required for UI click, scroll, back/home, and text inject"
+                    },
+                    granted = state.permissions.accessibilityEnabled,
+                    actionLabel = "Enable",
+                    requiredForCore = false,
+                    testTag = "perm_accessibility_button",
+                    onAction = onRequestAccessibilityPermission
+                )
+
+                PermissionRow(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    title = "Battery Unrestricted",
+                    subtitle = "Prevents OS from killing the floating buddy",
+                    granted = state.permissions.batteryUnrestricted,
+                    actionLabel = "Open",
+                    requiredForCore = false,
+                    testTag = "perm_battery_button",
+                    onAction = onRequestBatteryOptimization
+                )
+
+                Text(
+                    text = "Tip (Android 13+ sideloaded APKs): If Accessibility is greyed out, open App Info → ⋮ → Allow restricted settings, then return here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GoldAccent.copy(alpha = 0.9f)
+                )
+            }
+        }
+
+        item {
+            OperatorCard(modifier = Modifier.widthIn(max = 680.dp)) {
+                val inspection = state.modelInspection
+                val statusColor = when (inspection?.readiness) {
+                    EngineReadiness.READY -> EmeraldOk
+                    EngineReadiness.AWAITING_SHERPA_AAR -> GoldAccent
+                    else -> CyanAccent
+                }
+                val statusBadge = when (inspection?.readiness) {
+                    EngineReadiness.READY -> "READY"
+                    EngineReadiness.AWAITING_SHERPA_AAR -> "NEED AAR"
+                    EngineReadiness.MISSING_MODEL_FILES -> "NEED FILES"
+                    else -> "NO MODEL"
+                }
+
+                SectionHeader(
+                    icon = Icons.Rounded.FolderOpen,
+                    title = "Voice & Offline Bengali STT",
+                    badgeText = if (state.engineMode == SttEngineMode.SHERPA_LOCAL) statusBadge else "ACTIVE",
+                    badgeColor = if (state.engineMode == SttEngineMode.SHERPA_LOCAL) statusColor else EmeraldOk
+                )
+
+                Text(
+                    text = "Active: ${state.activeEngineLabel}\n" +
+                        "Speech Service: ${if (state.systemRecognizerAvailable) "Available" else "Missing (using Popup fallback)"} · " +
+                        "On-Device Pack: ${if (state.onDeviceSpeechAvailable) "Installed" else "Not installed"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (state.systemRecognizerAvailable) EmeraldOk else GoldAccent
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val modes = listOf(
+                        SttEngineMode.AUTO to "Offline Auto",
+                        SttEngineMode.SHERPA_LOCAL to "Sherpa-ONNX (No Google)",
+                        SttEngineMode.SYSTEM_BN to "Google / Online"
+                    )
+                    modes.forEach { (mode, label) ->
+                        FilterChip(
+                            selected = state.engineMode == mode,
+                            onClick = { onEngineModeSelected(mode) },
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CyanAccent.copy(alpha = 0.2f),
+                                selectedLabelColor = CyanAccent
+                            )
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenOfflineSpeechSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offline_pack_settings_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldAccent)
+                ) {
+                    Text("Offline বাংলা প্যাক সেটিংস খুলুন (একবার ডাউনলোড)")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "বাংলা:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    listOf("bn-BD" to "বাংলাদেশ (bn-BD)", "bn-IN" to "ভারত (bn-IN)").forEach { (tag, label) ->
+                        FilterChip(
+                            selected = state.speechLocale == tag,
+                            onClick = { onSpeechLocaleSelected(tag) },
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = GoldAccent.copy(alpha = 0.2f),
+                                selectedLabelColor = GoldAccent
+                            )
+                        )
+                    }
+                }
+
+                Text(
+                    text = inspection?.summary
+                        ?: "Configure the local folder where tokens.txt and Bengali ONNX model files live. Zero cloud API keys needed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
+                OutlinedTextField(
+                    value = state.modelPathInput,
+                    onValueChange = onModelPathChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("model_path_input"),
+                    label = { Text("Local model directory") },
+                    singleLine = false,
+                    maxLines = 2,
+                    textStyle = MaterialTheme.typography.labelMedium,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyanAccent,
+                        unfocusedBorderColor = HairlineBorder
+                    )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onInspectModelDir(state.defaultModelDir) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        Text("App Files", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = { onInspectModelDir(state.publicFallbackDir) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        Text("Downloads", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Button(
+                        onClick = { onInspectModelDir(null) },
+                        modifier = Modifier.testTag("inspect_model_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyanAccent.copy(alpha = 0.16f),
+                            contentColor = CyanAccent
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Inspect model directory",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (inspection != null && (inspection.foundFiles.isNotEmpty() || inspection.missingFiles.isNotEmpty())) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SlateSurfaceHigh,
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (inspection.foundFiles.isNotEmpty()) {
+                                Text(
+                                    text = "Found: ${inspection.foundFiles.joinToString(", ")}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EmeraldOk
+                                )
+                            }
+                            if (inspection.missingFiles.isNotEmpty()) {
+                                Text(
+                                    text = "Missing: ${inspection.missingFiles.joinToString(", ")}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = GoldAccent
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-inject dictation into focused box",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Falls back to clipboard (কপি হয়েছে) when a field blocks Accessibility paste.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = state.autoInjectDictation,
+                        onCheckedChange = onToggleAutoInject,
+                        modifier = Modifier.testTag("auto_inject_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianBg,
+                            checkedTrackColor = CyanAccent
+                        )
+                    )
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun HeroOperatorBanner(
+    bubbleState: BubbleVisualState,
+    isOverlayRunning: Boolean,
+    coreReady: Boolean,
+    lastStatusMessage: String,
+    onToggleOverlay: () -> Unit,
+    onShowOverlayCard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val stateAccent = when (bubbleState) {
+        BubbleVisualState.IDLE -> CyanAccent
+        BubbleVisualState.LISTENING -> CyanAccent
+        BubbleVisualState.PROCESSING -> GoldAccent
+        BubbleVisualState.DONE -> EmeraldOk
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = SlateSurface,
+        border = BorderStroke(1.dp, if (isOverlayRunning) CyanAccent.copy(alpha = 0.5f) else HairlineBorder)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+                painter = painterResource(id = R.drawable.img_ri_banner),
+                contentDescription = "Ri Voice acoustic wave banner",
+                contentScale = ContentScale.Crop,
+                alpha = 0.55f,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(24.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                ObsidianBg.copy(alpha = 0.94f),
+                                ObsidianBg.copy(alpha = 0.72f),
+                                ObsidianBg.copy(alpha = 0.35f)
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_robot_buddy),
+                        contentDescription = stringResource(R.string.cd_floating_bubble),
+                        modifier = Modifier.size(54.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Ri Voice",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            StatusPill(
+                                text = if (isOverlayRunning) bubbleState.name else "OFF",
+                                accentColor = if (isOverlayRunning) stateAccent else TextSecondary
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.hero_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                Text(
+                    text = lastStatusMessage,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isOverlayRunning) CyanAccent else GoldAccent.copy(alpha = 0.92f)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onToggleOverlay,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toggle_floating_bubble_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isOverlayRunning) RoseWarn else CyanAccent,
+                            contentColor = if (isOverlayRunning) ObsidianBg else OnCyan
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (isOverlayRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = if (isOverlayRunning) {
+                                stringResource(R.string.btn_stop_bubble)
+                            } else {
+                                stringResource(R.string.btn_start_bubble)
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (isOverlayRunning) {
+                        OutlinedButton(
+                            onClick = onShowOverlayCard,
+                            modifier = Modifier.testTag("toggle_transcript_card_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldAccent)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TouchApp,
+                                contentDescription = "Open floating transcript card",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Card")
+                        }
+                    }
+                }
+
+                if (!coreReady && !isOverlayRunning) {
+                    Text(
+                        text = "Grant Floating Overlay + Microphone permissions below to launch the bubble.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GoldAccent
+                    )
+                }
+            }
+        }
+    }
+}

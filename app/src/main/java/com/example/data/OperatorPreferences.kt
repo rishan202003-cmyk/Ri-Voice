@@ -26,7 +26,7 @@ class OperatorPreferences(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val defaultModelDir: String = File(
-        context.applicationContext.getExternalFilesDir(null) ?: context.applicationContext.filesDir,
+        context.applicationContext.filesDir,
         "models/bn-sherpa"
     ).absolutePath
 
@@ -66,8 +66,8 @@ class OperatorPreferences(context: Context) {
     }
 
     fun getEngineMode(): SttEngineMode {
-        val raw = prefs.getString(KEY_ENGINE_MODE, SttEngineMode.AUTO.name)
-        return SttEngineMode.entries.firstOrNull { it.name == raw } ?: SttEngineMode.AUTO
+        val raw = prefs.getString(KEY_ENGINE_MODE, SttEngineMode.SHERPA_LOCAL.name)
+        return SttEngineMode.entries.firstOrNull { it.name == raw } ?: SttEngineMode.SHERPA_LOCAL
     }
 
     fun setEngineMode(mode: SttEngineMode) {

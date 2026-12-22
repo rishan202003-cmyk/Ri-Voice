@@ -52,16 +52,8 @@ class VoiceCaptureController(
 
     fun resolveActiveEngineLabel(): String {
         return when (prefs.getEngineMode()) {
-            SttEngineMode.SYSTEM_BN -> "System/Google (${prefs.getSpeechLocale()})"
-            SttEngineMode.SHERPA_LOCAL -> "Sherpa-ONNX (100% Offline)"
-            SttEngineMode.AUTO -> {
-                val inspection = sherpaEngine.inspectModelDir(prefs.getModelDir())
-                if (inspection.readiness == EngineReadiness.READY) {
-                    "Offline Auto · Sherpa-ONNX"
-                } else {
-                    "Auto · Google (${prefs.getSpeechLocale()})"
-                }
-            }
+            SttEngineMode.SHERPA_LOCAL -> "Sherpa-ONNX · Bundled বাংলা (100% Offline)"
+            SttEngineMode.SYSTEM_BN -> "Android/Google Speech fallback (${prefs.getSpeechLocale()})"
         }
     }
 
@@ -115,25 +107,35 @@ class VoiceCaptureController(
         try {
             val mode = prefs.getEngineMode()
             val localeTag = prefs.getSpeechLocale()
-            var sherpaInspection = sherpaEngine.inspectModelDir(prefs.getModelDir())
-            if (sherpaInspection.readiness != EngineReadiness.READY &&
-                BundledModelExtractor.hasBundledAssets(context)
-            ) {
+            val useSherpa = mode == SttEngineMode.SHERPA_LOCAL
+
+            // The bundled model is extracted lazily here as a second safety net (first launch
+            // is normally handled by MainViewModel). Sherpa mode never falls back to Google.
+            if (useSherpa) {
                 val extraction = withContext(Dispatchers.IO) {
                     BundledModelExtractor.ensureExtracted(context)
                 }
-                if (extraction.ready) {
-                    prefs.setModelDir(extraction.directoryPath)
-                    sherpaInspection = sherpaEngine.inspectModelDir(extraction.directoryPath)
-                }
+                prefs.setModelDir(extraction.directoryPath)
             }
-            val useSherpa = when (mode) {
-                SttEngineMode.SHERPA_LOCAL -> true
-                SttEngineMode.SYSTEM_BN -> false
-                SttEngineMode.AUTO -> sherpaInspection.readiness == EngineReadiness.READY
+            val activeModelDir = prefs.getModelDir()
+            val sherpaInspection = withContext(Dispatchers.IO) {
+                sherpaEngine.inspectModelDir(activeModelDir)
             }
-            val preferOffline = mode == SttEngineMode.AUTO
-            val strictOffline = false
+
+            if (useSherpa && sherpaInspection.readiness != EngineReadiness.READY) {
+                val msg = "Bundled বাংলা মডেল প্রস্তুত নয় (${sherpaInspection.summary})। ড্যাশবোর্ডে 'Re-extract / Verify Model' চাপুন।"
+                OperatorStateBus.setBubbleState(BubbleVisualState.IDLE)
+                OperatorStateBus.setStatusMessage(msg)
+                OperatorStateBus.appendLog(source, "", "MODEL_NOT_READY", msg, false)
+                return CommandExecutionOutcome(
+                    rawText = "",
+                    intent = VoiceIntent.DictateCopy(""),
+                    intentLabel = "MODEL_NOT_READY",
+                    success = false,
+                    message = msg,
+                    shouldOpenTranscriptCard = true
+                )
+            }
 
             OperatorStateBus.setLivePartialTranscript("")
             OperatorStateBus.setLiveAmplitude(0f)
@@ -168,15 +170,24 @@ class VoiceCaptureController(
                 OperatorStateBus.setStatusMessage("অফলাইন বাংলা ডিকোড করছি…")
 
                 withContext(Dispatchers.IO) {
-                    sherpaEngine.initialize(prefs.getModelDir())
-                    sherpaEngine.transcribePcm(pcm)
+                    if (sherpaEngine.initialize(activeModelDir)) {
+                        sherpaEngine.transcribePcm(pcm)
+                    } else {
+                        TranscriptionResult(
+                            text = "",
+                            success = false,
+                            statusMessage = sherpaEngine.lastStatus,
+                            durationMs = (pcm.size.toLong() * 1000L) / AudioRecorderHelper.SAMPLE_RATE
+                        )
+                    }
                 }
             } else {
-                OperatorStateBus.setStatusMessage("শুনছি ($localeTag)… বাংলায় বলুন")
+                // Only reached when the user explicitly enabled Android/Google fallback.
+                OperatorStateBus.setStatusMessage("শুনছি (System fallback · $localeTag)… বাংলায় বলুন")
                 val result = systemRecognizer.listenOnce(
                     localeTag = localeTag,
-                    preferOffline = preferOffline,
-                    strictOfflineOnly = strictOffline,
+                    preferOffline = true,
+                    strictOfflineOnly = false,
                     onReady = {
                         OperatorStateBus.setBubbleState(BubbleVisualState.LISTENING)
                         OperatorStateBus.setStatusMessage("এখন বাংলায় বলুন ($localeTag)…")

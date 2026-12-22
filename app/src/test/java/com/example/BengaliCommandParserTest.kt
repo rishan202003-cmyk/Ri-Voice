@@ -43,7 +43,7 @@ class BengaliCommandParserTest {
     }
 
     @Test
-    fun `sherpa engine reports missing files honestly without mock transcripts`() {
+    fun `sherpa engine reports missing files honestly and detects bundled streaming metadata`() {
         val tempDir = createTempDirectory("ri_model_test").toFile()
         try {
             val engine = SherpaOnnxEngine()
@@ -56,10 +56,27 @@ class BengaliCommandParserTest {
             assertFalse(result.success)
             assertTrue(result.text.isEmpty())
 
+            // Zero-byte placeholders must never be reported as a valid model.
+            File(tempDir, "tokens.txt").writeText("")
+            File(tempDir, "model.int8.onnx").writeBytes(byteArrayOf())
+            assertEquals(
+                EngineReadiness.MISSING_MODEL_FILES,
+                engine.inspectModelDir(tempDir.absolutePath).readiness
+            )
+
             File(tempDir, "tokens.txt").writeText("a 0\n")
-            File(tempDir, "model.int8.onnx").writeBytes(byteArrayOf(1, 2, 3))
-            val aarMissing = engine.inspectModelDir(tempDir.absolutePath)
-            assertEquals(EngineReadiness.AWAITING_SHERPA_AAR, aarMissing.readiness)
+            File(tempDir, "encoder.onnx").writeBytes(byteArrayOf(1, 2, 3))
+            File(tempDir, "decoder.onnx").writeBytes(byteArrayOf(1, 2, 3))
+            File(tempDir, "joiner.onnx").writeBytes(byteArrayOf(1, 2, 3))
+            File(tempDir, "model.json").writeText("{\"architecture\":\"streaming_transducer\"}")
+            val inspection = engine.inspectModelDir(tempDir.absolutePath)
+            assertTrue(inspection.architecture.startsWith("Streaming"))
+            assertTrue(inspection.tokensPath?.endsWith("tokens.txt") == true)
+            if (inspection.nativeLibraryAvailable) {
+                assertEquals(EngineReadiness.READY, inspection.readiness)
+            } else {
+                assertEquals(EngineReadiness.AWAITING_SHERPA_AAR, inspection.readiness)
+            }
         } finally {
             tempDir.deleteRecursively()
         }

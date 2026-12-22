@@ -1,15 +1,16 @@
 package com.example.data
 
 import android.content.Context
-import android.os.Environment
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 enum class SttEngineMode {
-    AUTO,
-    SYSTEM_BN,
-    SHERPA_LOCAL
+    /** Default: bundled Sherpa-ONNX Bengali model, 100% offline. */
+    SHERPA_LOCAL,
+
+    /** Optional, explicitly enabled fallback to Android/Google speech. */
+    SYSTEM_BN
 }
 
 data class OperatorLogEntry(
@@ -40,23 +41,25 @@ class OperatorPreferences(context: Context) {
             .apply()
     }
 
+    /**
+     * The model always lives in internal app storage. Older builds stored an external
+     * `/sdcard/...` path here, so that stale value is migrated back to filesDir once.
+     */
     fun getModelDir(): String {
         val saved = prefs.getString(KEY_MODEL_DIR, null)?.trim()
-        return if (!saved.isNullOrEmpty()) saved else defaultModelDir
+        if (!saved.isNullOrEmpty() && saved != defaultModelDir) {
+            prefs.edit().putString(KEY_MODEL_DIR, defaultModelDir).apply()
+        } else if (saved.isNullOrEmpty()) {
+            prefs.edit().putString(KEY_MODEL_DIR, defaultModelDir).apply()
+        }
+        return defaultModelDir
     }
 
     fun getDefaultModelDir(): String = defaultModelDir
 
-    fun getPublicFallbackModelDir(): String {
-        return File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "ri-voice-model"
-        ).absolutePath
-    }
-
+    @Suppress("UNUSED_PARAMETER")
     fun setModelDir(path: String) {
-        val clean = path.trim().ifEmpty { defaultModelDir }
-        prefs.edit().putString(KEY_MODEL_DIR, clean).apply()
+        prefs.edit().putString(KEY_MODEL_DIR, defaultModelDir).apply()
     }
 
     fun isAutoInjectDictation(): Boolean = prefs.getBoolean(KEY_AUTO_INJECT, false)
@@ -67,7 +70,12 @@ class OperatorPreferences(context: Context) {
 
     fun getEngineMode(): SttEngineMode {
         val raw = prefs.getString(KEY_ENGINE_MODE, SttEngineMode.SHERPA_LOCAL.name)
-        return SttEngineMode.entries.firstOrNull { it.name == raw } ?: SttEngineMode.SHERPA_LOCAL
+        // Old installs may have "AUTO" saved; only an explicit SYSTEM_BN enables fallback.
+        val mode = SttEngineMode.entries.firstOrNull { it.name == raw } ?: SttEngineMode.SHERPA_LOCAL
+        if (mode.name != raw) {
+            prefs.edit().putString(KEY_ENGINE_MODE, mode.name).apply()
+        }
+        return mode
     }
 
     fun setEngineMode(mode: SttEngineMode) {

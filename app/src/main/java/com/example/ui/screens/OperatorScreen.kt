@@ -38,8 +38,10 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,12 +60,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BubbleVisualState
 import com.example.data.SttEngineMode
-import com.example.stt.EngineReadiness
 import com.example.ui.DashboardUiState
 import com.example.ui.components.OperatorCard
 import com.example.ui.components.PermissionRow
@@ -104,8 +106,7 @@ fun OperatorScreen(
     onEngineModeSelected: (SttEngineMode) -> Unit,
     onSpeechLocaleSelected: (String) -> Unit,
     onOpenOfflineSpeechSettings: () -> Unit,
-    onModelPathChange: (String) -> Unit,
-    onInspectModelDir: (String?) -> Unit,
+    onReextractModel: () -> Unit,
     onToggleAutoInject: (Boolean) -> Unit
 ) {
     val quickSamples = listOf(
@@ -223,22 +224,24 @@ fun OperatorScreen(
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = onPopupMic,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("popup_mic_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanAccent)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("Google মাইক", maxLines = 1)
+                    if (state.engineMode == SttEngineMode.SYSTEM_BN) {
+                        OutlinedButton(
+                            onClick = onPopupMic,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("popup_mic_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldAccent)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("System পপআপ", maxLines = 1)
+                        }
                     }
                 }
 
@@ -458,183 +461,296 @@ fun OperatorScreen(
 
         item {
             OperatorCard(modifier = Modifier.widthIn(max = 680.dp)) {
-                val inspection = state.modelInspection
-                val statusColor = when (inspection?.readiness) {
-                    EngineReadiness.READY -> EmeraldOk
-                    EngineReadiness.AWAITING_SHERPA_AAR -> GoldAccent
-                    else -> CyanAccent
+                val diagnostics = state.modelDiagnostics
+                val bundled = diagnostics?.bundled == true
+                val extracted = diagnostics?.extracted == true
+                val ready = diagnostics?.ready == true
+                val statusColor = when {
+                    ready -> EmeraldOk
+                    extracted || state.isPreparingModel -> GoldAccent
+                    else -> RoseWarn
                 }
-                val statusBadge = when (inspection?.readiness) {
-                    EngineReadiness.READY -> "READY"
-                    EngineReadiness.AWAITING_SHERPA_AAR -> "NEED AAR"
-                    EngineReadiness.MISSING_MODEL_FILES -> "NEED FILES"
-                    else -> "NO MODEL"
+                val statusBadge = when {
+                    ready -> "READY"
+                    state.isPreparingModel -> "EXTRACTING"
+                    else -> "NOT READY"
                 }
 
                 SectionHeader(
                     icon = Icons.Rounded.FolderOpen,
-                    title = "Voice & Offline Bengali STT",
-                    badgeText = if (state.engineMode == SttEngineMode.SHERPA_LOCAL) statusBadge else "ACTIVE",
-                    badgeColor = if (state.engineMode == SttEngineMode.SHERPA_LOCAL) statusColor else EmeraldOk
+                    title = "Offline Bengali STT · Bundled Sherpa-ONNX",
+                    badgeText = statusBadge,
+                    badgeColor = statusColor
                 )
 
                 Text(
-                    text = "Active: ${state.activeEngineLabel}\n" +
-                        "Speech Service: ${if (state.systemRecognizerAvailable) "Available" else "Missing (using Popup fallback)"} · " +
-                        "On-Device Pack: ${if (state.onDeviceSpeechAvailable) "Installed" else "Not installed"}",
+                    text = "Active: ${state.activeEngineLabel}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (state.systemRecognizerAvailable) EmeraldOk else GoldAccent
+                    color = if (state.engineMode == SttEngineMode.SHERPA_LOCAL) EmeraldOk else GoldAccent
                 )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val modes = listOf(
-                        SttEngineMode.AUTO to "Offline Auto",
-                        SttEngineMode.SHERPA_LOCAL to "Sherpa-ONNX (No Google)",
-                        SttEngineMode.SYSTEM_BN to "Google / Online"
-                    )
-                    modes.forEach { (mode, label) ->
-                        FilterChip(
-                            selected = state.engineMode == mode,
-                            onClick = { onEngineModeSelected(mode) },
-                            label = { Text(label, style = MaterialTheme.typography.bodySmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CyanAccent.copy(alpha = 0.2f),
-                                selectedLabelColor = CyanAccent
-                            )
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onOpenOfflineSpeechSettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("offline_pack_settings_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldAccent)
-                ) {
-                    Text("Offline বাংলা প্যাক সেটিংস খুলুন (একবার ডাউনলোড)")
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "বাংলা:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                    StatusPill(
+                        text = "Bundled",
+                        accentColor = when {
+                            diagnostics == null -> GoldAccent
+                            bundled -> EmeraldOk
+                            else -> RoseWarn
+                        },
+                        modifier = Modifier.testTag("model_status_bundled")
                     )
-                    listOf("bn-BD" to "বাংলাদেশ (bn-BD)", "bn-IN" to "ভারত (bn-IN)").forEach { (tag, label) ->
-                        FilterChip(
-                            selected = state.speechLocale == tag,
-                            onClick = { onSpeechLocaleSelected(tag) },
-                            label = { Text(label, style = MaterialTheme.typography.bodySmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GoldAccent.copy(alpha = 0.2f),
-                                selectedLabelColor = GoldAccent
-                            )
-                        )
-                    }
+                    StatusPill(
+                        text = "Extracted",
+                        accentColor = when {
+                            diagnostics == null -> GoldAccent
+                            extracted -> EmeraldOk
+                            state.isPreparingModel -> GoldAccent
+                            else -> RoseWarn
+                        },
+                        modifier = Modifier.testTag("model_status_extracted")
+                    )
+                    StatusPill(
+                        text = "Ready",
+                        accentColor = when {
+                            diagnostics == null -> GoldAccent
+                            ready -> EmeraldOk
+                            state.isPreparingModel -> GoldAccent
+                            else -> RoseWarn
+                        },
+                        modifier = Modifier.testTag("model_status_ready")
+                    )
                 }
 
                 Text(
-                    text = inspection?.summary
-                        ?: "Configure the local folder where tokens.txt and Bengali ONNX model files live. Zero cloud API keys needed.",
+                    text = diagnostics?.summary ?: "APK-তে bundled বাংলা মডেল যাচাই করা হচ্ছে…",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = when {
+                        ready -> MaterialTheme.colorScheme.onSurface
+                        state.isPreparingModel -> GoldAccent
+                        else -> RoseWarn
+                    },
+                    modifier = Modifier.testTag("model_summary_text")
                 )
 
-                OutlinedTextField(
-                    value = state.modelPathInput,
-                    onValueChange = onModelPathChange,
+                Button(
+                    onClick = onReextractModel,
+                    enabled = !state.isPreparingModel,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("model_path_input"),
-                    label = { Text("Local model directory") },
-                    singleLine = false,
-                    maxLines = 2,
-                    textStyle = MaterialTheme.typography.labelMedium,
+                        .testTag("reextract_model_button"),
                     shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyanAccent,
-                        unfocusedBorderColor = HairlineBorder
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanAccent,
+                        contentColor = ObsidianBg,
+                        disabledContainerColor = CyanAccent.copy(alpha = 0.35f),
+                        disabledContentColor = ObsidianBg
                     )
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { onInspectModelDir(state.defaultModelDir) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, HairlineBorder)
-                    ) {
-                        Text("App Files", style = MaterialTheme.typography.labelLarge)
-                    }
-                    OutlinedButton(
-                        onClick = { onInspectModelDir(state.publicFallbackDir) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, HairlineBorder)
-                    ) {
-                        Text("Downloads", style = MaterialTheme.typography.labelLarge)
-                    }
-                    Button(
-                        onClick = { onInspectModelDir(null) },
-                        modifier = Modifier.testTag("inspect_model_button"),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyanAccent.copy(alpha = 0.16f),
-                            contentColor = CyanAccent
+                    if (state.isPreparingModel) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = ObsidianBg
                         )
-                    ) {
+                    } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Inspect model directory",
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = if (state.isPreparingModel) "মডেল এক্সট্র্যাক্ট / যাচাই হচ্ছে…" else "Re-extract / Verify Model",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
-                if (inspection != null && (inspection.foundFiles.isNotEmpty() || inspection.missingFiles.isNotEmpty())) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SlateSurfaceHigh,
-                        border = BorderStroke(1.dp, HairlineBorder)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SlateSurfaceHigh,
+                    border = BorderStroke(1.dp, HairlineBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (inspection.foundFiles.isNotEmpty()) {
-                                Text(
-                                    text = "Found: ${inspection.foundFiles.joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EmeraldOk
+                        Text(
+                            text = "Loaded paths & engine diagnostics",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (diagnostics == null) {
+                            Text(
+                                text = "মডেল এক্সট্র্যাক্ট হয়ে ফাইল পাথ লোড হচ্ছে…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        } else {
+                            val pathRows = buildList {
+                                add("Model ID" to diagnostics.modelId)
+                                add("Extraction folder" to diagnostics.directoryPath)
+                                add("tokens.txt" to (diagnostics.tokensPath ?: "—"))
+                                add(
+                                    "Encoder / single model" to (
+                                        diagnostics.encoderPath
+                                            ?: diagnostics.singleModelPath
+                                            ?: "—"
+                                        )
                                 )
+                                if (diagnostics.decoderPath != null) {
+                                    add("Decoder" to diagnostics.decoderPath)
+                                }
+                                if (diagnostics.joinerPath != null) {
+                                    add("Joiner" to diagnostics.joinerPath)
+                                }
+                                add("Architecture" to diagnostics.architecture)
+                                add("Native engine" to diagnostics.backend)
+                                add(
+                                    "Files on disk" to diagnostics.foundFiles.joinToString(", ").ifBlank { "—" }
+                                )
+                                if (diagnostics.missingFiles.isNotEmpty()) {
+                                    add("Missing" to diagnostics.missingFiles.joinToString(", "))
+                                }
                             }
-                            if (inspection.missingFiles.isNotEmpty()) {
-                                Text(
-                                    text = "Missing: ${inspection.missingFiles.joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = GoldAccent
-                                )
+                            pathRows.forEach { (label, value) ->
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = label.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = if (label == "Missing") {
+                                            RoseWarn
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.testTag(
+                                            when (label) {
+                                                "Extraction folder" -> "diag_folder_path"
+                                                "tokens.txt" -> "diag_tokens_path"
+                                                "Encoder / single model" -> "diag_encoder_path"
+                                                else -> "diag_${label.lowercase().replace(' ', '_')}"
+                                            }
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                Text(
+                    text = "প্রথমবার ওপেনের সময় APK assets থেকে internal filesDir-এ মডেল কপি হয় (কয়েক সেকেন্ড); এরপর ইন্টারনেট ছাড়াই সরাসরি চলে।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
+                HorizontalDivider(color = HairlineBorder)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Android/Google Speech fallback (optional)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Off by default. চালু করলে শুধু তখনই Android/Google Speech ব্যবহার হবে; Sherpa-ONNX কখনো নিজে থেকে Google-এ ফিরবে না।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = state.engineMode == SttEngineMode.SYSTEM_BN,
+                        onCheckedChange = { enabled ->
+                            onEngineModeSelected(
+                                if (enabled) SttEngineMode.SYSTEM_BN else SttEngineMode.SHERPA_LOCAL
+                            )
+                        },
+                        modifier = Modifier.testTag("system_fallback_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianBg,
+                            checkedTrackColor = GoldAccent,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = SlateSurfaceHigh,
+                            uncheckedBorderColor = HairlineBorder
+                        )
+                    )
+                }
+
+                if (state.engineMode == SttEngineMode.SYSTEM_BN) {
+                    Text(
+                        text = "Speech service: ${if (state.systemRecognizerAvailable) "Available" else "Missing"} · " +
+                            "On-device pack: ${if (state.onDeviceSpeechAvailable) "Installed" else "Not installed"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (state.systemRecognizerAvailable) GoldAccent else RoseWarn
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Fallback locale:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        listOf("bn-BD" to "বাংলাদেশ (bn-BD)", "bn-IN" to "ভারত (bn-IN)").forEach { (tag, label) ->
+                            FilterChip(
+                                selected = state.speechLocale == tag,
+                                onClick = { onSpeechLocaleSelected(tag) },
+                                label = { Text(label, style = MaterialTheme.typography.bodySmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GoldAccent.copy(alpha = 0.2f),
+                                    selectedLabelColor = GoldAccent
+                                )
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenOfflineSpeechSettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("fallback_voice_settings_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldAccent)
+                    ) {
+                        Text("System voice settings খুলুন")
+                    }
+                } else {
+                    Text(
+                        text = "100% Offline · মাইকের অডিও ও মডেল ডিভাইসের ভেতরেই থাকে; ইন্টারনেট বা Google Speech লাগে না।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldOk
+                    )
+                }
+
+                HorizontalDivider(color = HairlineBorder)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

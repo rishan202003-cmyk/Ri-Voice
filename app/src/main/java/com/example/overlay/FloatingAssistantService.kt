@@ -309,7 +309,9 @@ class FloatingAssistantService : Service() {
                     }
                 }
             )
-            if (outcome.shouldLaunchPopupFallback) {
+            if (outcome.shouldLaunchPopupFallback &&
+                prefs.getEngineMode() == com.example.data.SttEngineMode.SYSTEM_BN
+            ) {
                 hideTranscriptCard()
                 VoicePromptActivity.launch(this@FloatingAssistantService, prefs.getSpeechLocale())
                 return@launch

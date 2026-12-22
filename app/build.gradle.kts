@@ -20,6 +20,26 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Real phones only: 64-bit ARM (most 4-8 GB devices) + 32-bit ARM for older phones.
+    // Dropping x86/x86_64 emulator slices keeps the APK roughly 30 MB smaller.
+    ndk {
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+  }
+
+  packaging {
+    jniLibs {
+      // Uncompressed + page-aligned inside the APK: loaded straight from the APK,
+      // so Android does not keep a second extracted copy of the ~35 MB native libs.
+      useLegacyPackaging = false
+      // The Kotlin/JNI bindings only need libsherpa-onnx-jni.so + libonnxruntime.so.
+      // The C/C++ API wrappers in the AAR are unused and would add ~13 MB to the APK.
+      excludes += listOf(
+        "**/libsherpa-onnx-c-api.so",
+        "**/libsherpa-onnx-cxx-api.so"
+      )
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -80,6 +100,63 @@ secrets {
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+// Fail the build unless the REAL Bengali model and native AAR have been fetched.
+// Run `./scripts/fetch-sherpa-assets.sh` locally; GitHub Actions does this automatically.
+val verifyBundledSherpaAssets by tasks.registering {
+  group = "verification"
+  description = "Verifies that the bundled Bengali Sherpa-ONNX model files and native AAR are real (not placeholders)."
+
+  val modelDir = layout.projectDirectory.dir("src/main/assets/models/bn-sherpa")
+  val libsDir = layout.projectDirectory.dir("libs")
+  val requiredFiles = mapOf(
+    "tokens.txt" to 6_252L,
+    "encoder.onnx" to 90_994_145L,
+    "decoder.onnx" to 2_093_080L,
+    "joiner.onnx" to 1_026_462L
+  )
+
+  doLast {
+    val problems = mutableListOf<String>()
+    requiredFiles.forEach { (name, expectedSize) ->
+      val file = modelDir.file(name).asFile
+      when {
+        !file.isFile -> problems += "missing assets/models/bn-sherpa/$name"
+        file.length() != expectedSize ->
+          problems += "assets/models/bn-sherpa/$name is ${file.length()} bytes, expected $expectedSize (placeholder?)"
+      }
+    }
+    val metadata = modelDir.file("model.json").asFile
+    if (!metadata.isFile || !metadata.readText().contains("streaming_transducer")) {
+      problems += "missing/invalid assets/models/bn-sherpa/model.json (expected streaming_transducer)"
+    }
+    val aars = libsDir.asFile.listFiles { f -> f.isFile && f.name.endsWith(".aar") }.orEmpty()
+    val sherpaAar = aars.firstOrNull { it.name.startsWith("sherpa-onnx") }
+    when {
+      aars.isEmpty() -> problems += "missing app/libs/sherpa-onnx-*.aar"
+      sherpaAar == null -> problems += "app/libs has AAR files but no sherpa-onnx-*.aar"
+      sherpaAar.length() < 50_000_000L ->
+        problems += "app/libs/${sherpaAar.name} is unexpectedly small (${sherpaAar.length()} bytes)"
+    }
+
+    if (problems.isNotEmpty()) {
+      throw GradleException(
+        buildString {
+          appendLine("Bundled Bengali Sherpa-ONNX assets are not ready:")
+          problems.forEach { appendLine("  - $it") }
+          appendLine("Run: ./scripts/fetch-sherpa-assets.sh")
+          appendLine("(This project never builds with placeholder model files or a placeholder AAR.)")
+        }
+      )
+    }
+    val aarInfo = sherpaAar!!.let { "${it.name} (${it.length() / 1_000_000} MB)" }
+    logger.lifecycle("[RiVoice] Verified real bundled model: ${requiredFiles.keys.joinToString(", ")} + sherpa AAR $aarInfo")
+  }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+  dependsOn(verifyBundledSherpaAssets)
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.

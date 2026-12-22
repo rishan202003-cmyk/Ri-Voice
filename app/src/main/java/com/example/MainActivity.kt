@@ -129,6 +129,29 @@ private fun RiVoiceDashboardApp(viewModel: MainViewModel) {
         viewModel.refreshStatus()
     }
 
+    // Optional system/Google speech dialog. Never called while the offline Sherpa engine is active.
+    val launchSystemVoicePopup: (String) -> Unit = { prompt ->
+        runCatching {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, uiState.speechLocale)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, uiState.speechLocale)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            }
+            voiceIntentFallbackLauncher.launch(intent)
+        }.onFailure {
+            android.widget.Toast.makeText(
+                context,
+                "এই ফোনে সিস্টেম ভয়েস ডায়ালগ নেই। Sherpa-ONNX অফলাইন ইঞ্জিন বন্ধ রাখুন বা Google Speech Services ইনস্টল করুন।",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -266,58 +289,26 @@ private fun RiVoiceDashboardApp(viewModel: MainViewModel) {
                     onSpeakBengali = {
                         if (!PermissionHelper.hasMicPermission(context)) {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        } else if (uiState.engineMode != com.example.data.SttEngineMode.SYSTEM_BN || uiState.systemRecognizerAvailable) {
+                        } else if (uiState.engineMode == com.example.data.SttEngineMode.SYSTEM_BN &&
+                            !uiState.systemRecognizerAvailable
+                        ) {
+                            // Only the explicitly enabled System/Google fallback may open the popup dialog.
+                            launchSystemVoicePopup("বাংলায় বলুন…")
+                        } else {
                             viewModel.startOrStopInAppListening(
                                 onPopupFallback = {
-                                    runCatching {
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(
-                                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                            )
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, uiState.speechLocale)
-                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "বাংলায় বলুন…")
-                                        }
-                                        voiceIntentFallbackLauncher.launch(intent)
+                                    if (uiState.engineMode == com.example.data.SttEngineMode.SYSTEM_BN) {
+                                        launchSystemVoicePopup("বাংলায় বলুন…")
                                     }
                                 }
                             )
-                        } else {
-                            runCatching {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(
-                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                    )
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, uiState.speechLocale)
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "বাংলায় বলুন…")
-                                }
-                                voiceIntentFallbackLauncher.launch(intent)
-                            }
                         }
                     },
                     onPopupMic = {
                         if (!PermissionHelper.hasMicPermission(context)) {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         } else {
-                            runCatching {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(
-                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                    )
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, uiState.speechLocale)
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "বাংলায় বলুন… (যেমন: ইউটিউব খোলো)")
-                                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                                }
-                                voiceIntentFallbackLauncher.launch(intent)
-                            }.onFailure {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "এই ফোনে সিস্টেম ভয়েস ডায়ালগ নেই। Google Speech Services ইনস্টল করুন।",
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
-                            }
+                            launchSystemVoicePopup("বাংলায় বলুন… (যেমন: ইউটিউব খোলো)")
                         }
                     },
                     onEngineModeSelected = viewModel::onEngineModeSelected,
@@ -325,8 +316,7 @@ private fun RiVoiceDashboardApp(viewModel: MainViewModel) {
                     onOpenOfflineSpeechSettings = {
                         PermissionHelper.openOfflineSpeechSettings(context)
                     },
-                    onModelPathChange = viewModel::onModelPathInputChanged,
-                    onInspectModelDir = viewModel::saveAndInspectModelDir,
+                    onReextractModel = viewModel::reextractAndVerifyModel,
                     onToggleAutoInject = viewModel::toggleAutoInjectDictation
                 )
 

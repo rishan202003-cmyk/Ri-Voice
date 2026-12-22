@@ -1,8 +1,15 @@
-# Drop-in Offline Libraries (`app/libs/`)
+# Native engine (`app/libs/`)
 
-To enable **100% offline Bengali speech recognition** without Google services or internet:
+Do not commit the AAR here. Run the fetch script from the repository root:
 
-1. Download the official Android AAR from `k2-fsa/sherpa-onnx` releases (`sherpa-onnx-<version>.aar`).
-2. Place it inside this folder (`app/libs/`). `app/build.gradle.kts` automatically picks up all `*.aar` and `*.jar` files here.
-3. Download a Bengali offline ONNX model (`tokens.txt` plus `encoder*.onnx`/`decoder*.onnx`/`joiner*.onnx` or `model*.onnx`) and copy it to `/sdcard/Download/ri-voice-model/` on your phone.
-4. Rebuild the APK (locally or via GitHub Actions). `SherpaOnnxEngine` automatically detects and loads `OfflineRecognizer` via reflection with zero code changes.
+```bash
+./scripts/fetch-sherpa-assets.sh
+```
+
+It downloads the official `sherpa-onnx-2.0.4.aar`, verifies its SHA-256, checks the
+ARM JNI libraries, and places it at `app/libs/sherpa-onnx-2.0.4.aar`. The same script
+also installs the bundled Bengali model under `app/src/main/assets/models/bn-sherpa/`.
+
+GitHub Actions runs this script automatically before every build, and the Gradle
+`verifyBundledSherpaAssets` task fails the build if the AAR or model files are missing
+or look like placeholders.

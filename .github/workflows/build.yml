@@ -8,16 +8,20 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ri-voice-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-debug:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -25,17 +29,83 @@ jobs:
       - name: Setup Gradle caching
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
+      - name: Make Gradle wrapper and asset script executable
+        run: chmod +x ./gradlew ./scripts/fetch-sherpa-assets.sh
+
+      - name: Download and verify native Sherpa-ONNX AAR + real Bengali model
+        run: ./scripts/fetch-sherpa-assets.sh
+
+      - name: Verify fetched model and AAR on disk (build log proof)
+        run: |
+          set -euo pipefail
+          ls -lh app/libs/sherpa-onnx-*.aar
+          ls -lh app/src/main/assets/models/bn-sherpa/
+          test -s app/src/main/assets/models/bn-sherpa/tokens.txt
+          test -s app/src/main/assets/models/bn-sherpa/encoder.onnx
+          test -s app/src/main/assets/models/bn-sherpa/decoder.onnx
+          test -s app/src/main/assets/models/bn-sherpa/joiner.onnx
+          unzip -l app/libs/sherpa-onnx-*.aar | grep -E 'classes.jar|jni/(arm64-v8a|armeabi-v7a)/lib(sherpa-onnx-jni|onnxruntime)\.so'
 
       - name: Generate debug keystore if missing
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Assemble debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Assemble debug APK with bundled Bengali STT
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK really contains the bundled model and native libraries
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" > apk-contents.txt
+          for entry in \
+            "assets/models/bn-sherpa/tokens.txt" \
+            "assets/models/bn-sherpa/encoder.onnx" \
+            "assets/models/bn-sherpa/decoder.onnx" \
+            "assets/models/bn-sherpa/joiner.onnx" \
+            "assets/models/bn-sherpa/model.json" \
+            "lib/arm64-v8a/libsherpa-onnx-jni.so" \
+            "lib/arm64-v8a/libonnxruntime.so" \
+            "lib/armeabi-v7a/libsherpa-onnx-jni.so" \
+            "lib/armeabi-v7a/libonnxruntime.so"; do
+            grep -Fq "$entry" apk-contents.txt || { echo "APK missing: $entry" >&2; exit 1; }
+            echo "APK OK: $entry"
+          done
+          # Real 90,994,145-byte encoder and 6,252-byte tokens must be inside the APK (not placeholders).
+          grep -Eq '90994145 .*assets/models/bn-sherpa/encoder\.onnx' apk-contents.txt || { echo "APK encoder.onnx size mismatch" >&2; exit 1; }
+          grep -Eq '6252 .*assets/models/bn-sherpa/tokens\.txt' apk-contents.txt || { echo "APK tokens.txt size mismatch" >&2; exit 1; }
+          # Only ARM slices; unused C/C++ wrapper libs stay out of the APK.
+          if grep -Eq 'lib/(x86|x86_64)/' apk-contents.txt; then
+            echo "APK unexpectedly contains x86 native libraries" >&2
+            exit 1
+          fi
+          if grep -Eq 'lib(sherpa-onnx-c-api|sherpa-onnx-cxx-api)\.so' apk-contents.txt; then
+            echo "APK unexpectedly contains unused C/C++ wrapper libraries" >&2
+            exit 1
+          fi
+          echo "APK native libs:"
+          grep -E 'lib/(arm64-v8a|armeabi-v7a)/' apk-contents.txt
+          SIZE_BYTES=$(stat -c%s "$APK")
+          SIZE_MB=$((SIZE_BYTES / 1024 / 1024))
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          echo "APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
+          echo "APK sha256: ${SHA}"
+          {
+            echo "### Ri Voice debug APK"
+            echo ""
+            echo "- Size: **${SIZE_MB} MB** (${SIZE_BYTES} bytes)"
+            echo "- SHA-256: \`${SHA}\`"
+            echo "- Bundled model: \`sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09\` (SHA-256 verified at build time)"
+            echo "- Native engine: \`sherpa-onnx\` v2.0.4 (arm64-v8a + armeabi-v7a)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload app-debug.apk artifact
         uses: actions/upload-artifact@v4
@@ -49,5 +119,8 @@ jobs:
         with:
           tag_name: latest-debug
           name: Ri Voice Debug APK
+          body: |
+            Offline-first Ri Voice debug APK with the Bengali Sherpa-ONNX model bundled inside.
+            No manual model download is needed after installation.
           files: app/build/outputs/apk/debug/app-debug.apk
           make_latest: true

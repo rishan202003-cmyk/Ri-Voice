@@ -17,3 +17,16 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+
+# Large binaries are fetched and verified by scripts/fetch-sherpa-assets.sh
+# (locally and in GitHub Actions) before every build. Never commit placeholders.
+app/libs/*.aar
+app/libs/*.jar
+!app/libs/README.md
+app/src/main/assets/models/bn-sherpa/*.onnx
+app/src/main/assets/models/bn-sherpa/*.txt
+app/src/main/assets/models/bn-sherpa/*.model
+app/src/main/assets/models/bn-sherpa/*.vocab
+app/src/main/assets/models/bn-sherpa/model.json
+app/src/main/assets/models/bn-sherpa/README.md
+!app/src/main/assets/models/bn-sherpa/.gitkeep

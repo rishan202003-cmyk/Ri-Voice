@@ -269,18 +269,16 @@ private fun RiVoiceDashboardApp(viewModel: MainViewModel) {
                         } else if (uiState.engineMode != com.example.data.SttEngineMode.SYSTEM_BN || uiState.systemRecognizerAvailable) {
                             viewModel.startOrStopInAppListening(
                                 onPopupFallback = {
-                                    if (uiState.engineMode == com.example.data.SttEngineMode.SYSTEM_BN) {
-                                        runCatching {
-                                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                                putExtra(
-                                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                                )
-                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, uiState.speechLocale)
-                                                putExtra(RecognizerIntent.EXTRA_PROMPT, "বাংলায় বলুন…")
-                                            }
-                                            voiceIntentFallbackLauncher.launch(intent)
+                                    runCatching {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(
+                                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                            )
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, uiState.speechLocale)
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "বাংলায় বলুন…")
                                         }
+                                        voiceIntentFallbackLauncher.launch(intent)
                                     }
                                 }
                             )

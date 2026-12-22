@@ -115,7 +115,18 @@ class VoiceCaptureController(
         try {
             val mode = prefs.getEngineMode()
             val localeTag = prefs.getSpeechLocale()
-            val sherpaInspection = sherpaEngine.inspectModelDir(prefs.getModelDir())
+            var sherpaInspection = sherpaEngine.inspectModelDir(prefs.getModelDir())
+            if (sherpaInspection.readiness != EngineReadiness.READY &&
+                BundledModelExtractor.hasBundledAssets(context)
+            ) {
+                val extraction = withContext(Dispatchers.IO) {
+                    BundledModelExtractor.ensureExtracted(context)
+                }
+                if (extraction.ready) {
+                    prefs.setModelDir(extraction.directoryPath)
+                    sherpaInspection = sherpaEngine.inspectModelDir(extraction.directoryPath)
+                }
+            }
             val useSherpa = when (mode) {
                 SttEngineMode.SHERPA_LOCAL -> true
                 SttEngineMode.SYSTEM_BN -> false

@@ -59,7 +59,7 @@ class VoiceCaptureController(
                 if (inspection.readiness == EngineReadiness.READY) {
                     "Offline Auto · Sherpa-ONNX"
                 } else {
-                    "Offline Auto · On-Device (${prefs.getSpeechLocale()})"
+                    "Auto · Google (${prefs.getSpeechLocale()})"
                 }
             }
         }
@@ -121,7 +121,8 @@ class VoiceCaptureController(
                 SttEngineMode.SYSTEM_BN -> false
                 SttEngineMode.AUTO -> sherpaInspection.readiness == EngineReadiness.READY
             }
-            val strictOffline = mode == SttEngineMode.AUTO
+            val preferOffline = mode == SttEngineMode.AUTO
+            val strictOffline = false
 
             OperatorStateBus.setLivePartialTranscript("")
             OperatorStateBus.setLiveAmplitude(0f)
@@ -160,20 +161,14 @@ class VoiceCaptureController(
                     sherpaEngine.transcribePcm(pcm)
                 }
             } else {
-                OperatorStateBus.setStatusMessage(
-                    if (strictOffline) "শুনছি (Strict Offline · $localeTag)…"
-                    else "শুনছি ($localeTag)… বাংলায় বলুন"
-                )
+                OperatorStateBus.setStatusMessage("শুনছি ($localeTag)… বাংলায় বলুন")
                 val result = systemRecognizer.listenOnce(
                     localeTag = localeTag,
-                    preferOffline = strictOffline,
+                    preferOffline = preferOffline,
                     strictOfflineOnly = strictOffline,
                     onReady = {
                         OperatorStateBus.setBubbleState(BubbleVisualState.LISTENING)
-                        OperatorStateBus.setStatusMessage(
-                            if (strictOffline) "এখন বাংলায় বলুন (Offline · $localeTag)…"
-                            else "এখন বাংলায় বলুন ($localeTag)…"
-                        )
+                        OperatorStateBus.setStatusMessage("এখন বাংলায় বলুন ($localeTag)…")
                     },
                     onPartialResult = { partial ->
                         OperatorStateBus.setLivePartialTranscript(partial)

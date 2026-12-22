@@ -11,7 +11,7 @@ import java.io.File
  * configured model directory (default `/sdcard/Download/ri-voice-model/` or app files dir).
  *
  * When both the AAR and model files are present, this class uses reflection to initialize
- * `com.k2fsa.sherpa.onnx.OfflineRecognizer` and decode 16kHz mono PCM fully offline.
+ * `com.k2fsa.sherpa.onnx.OnlineRecognizer` / `OfflineRecognizer` and decode 16kHz mono PCM offline.
  */
 class SherpaOnnxEngine : SpeechEngine {
 
@@ -29,6 +29,9 @@ class SherpaOnnxEngine : SpeechEngine {
 
     @Volatile
     private var recognizerInstance: Any? = null
+
+    @Volatile
+    private var isOnlineRecognizer: Boolean = false
 
     @Volatile
     private var detectedModelFiles: DetectedModelFiles? = null
@@ -134,15 +137,27 @@ class SherpaOnnxEngine : SpeechEngine {
         }
 
         return try {
-            val instance = createOfflineRecognizerViaReflection(detected)
+            val preferOnline = detected.isTransducer &&
+                detected.encoder?.name?.contains("streaming", ignoreCase = true) == true
+            val instance = if (preferOnline) {
+                createOnlineRecognizerViaReflection(detected)?.also { isOnlineRecognizer = true }
+                    ?: createOfflineRecognizerViaReflection(detected)?.also { isOnlineRecognizer = false }
+            } else {
+                createOfflineRecognizerViaReflection(detected)?.also { isOnlineRecognizer = false }
+                    ?: createOnlineRecognizerViaReflection(detected)?.also { isOnlineRecognizer = true }
+            }
             if (instance != null) {
                 recognizerInstance = instance
                 isReady = true
-                lastStatus = "Sherpa-ONNX অফলাইন বাংলা ইঞ্জিন চালু আছে।"
+                lastStatus = if (isOnlineRecognizer) {
+                    "Sherpa-ONNX Streaming অফলাইন বাংলা ইঞ্জিন চালু আছে।"
+                } else {
+                    "Sherpa-ONNX অফলাইন বাংলা ইঞ্জিন চালু আছে।"
+                }
                 true
             } else {
                 isReady = false
-                lastStatus = "Sherpa-ONNX AAR ক্লাস স্ট্রাকচার মেলেনি — অফিসিয়াল v1.10+ AAR ব্যবহার করুন।"
+                lastStatus = "Sherpa-ONNX AAR ক্লাস স্ট্রাকচার মেলেনি — অফিসিয়াল v2.0.4+ AAR ব্যবহার করুন।"
                 false
             }
         } catch (t: Throwable) {
@@ -231,6 +246,7 @@ class SherpaOnnxEngine : SpeechEngine {
     override fun release() {
         val instance = recognizerInstance
         recognizerInstance = null
+        isOnlineRecognizer = false
         isReady = false
         detectedModelFiles = null
         initializedModelDir = null
@@ -261,6 +277,44 @@ class SherpaOnnxEngine : SpeechEngine {
         )
     }
 
+    private fun createOnlineRecognizerViaReflection(files: DetectedModelFiles): Any? {
+        if (!files.isTransducer) return null
+        return runCatching {
+            val pkg = "com.k2fsa.sherpa.onnx"
+            val recognizerClass = Class.forName("$pkg.OnlineRecognizer")
+            val recognizerConfigClass = Class.forName("$pkg.OnlineRecognizerConfig")
+            val modelConfigClass = Class.forName("$pkg.OnlineModelConfig")
+            val featConfigClass = Class.forName("$pkg.FeatureConfig")
+            val transducerClass = Class.forName("$pkg.OnlineTransducerModelConfig")
+
+            val featConfig = featConfigClass.getDeclaredConstructor().newInstance()
+            setIntFieldOrProp(featConfig, "sampleRate", AudioRecorderHelper.SAMPLE_RATE)
+            setIntFieldOrProp(featConfig, "featureDim", 80)
+
+            val transducer = transducerClass.getDeclaredConstructor().newInstance()
+            setStringFieldOrProp(transducer, "encoder", files.encoder!!.absolutePath)
+            setStringFieldOrProp(transducer, "decoder", files.decoder!!.absolutePath)
+            setStringFieldOrProp(transducer, "joiner", files.joiner!!.absolutePath)
+
+            val modelConfig = modelConfigClass.getDeclaredConstructor().newInstance()
+            setStringFieldOrProp(modelConfig, "tokens", files.tokens.absolutePath)
+            setIntFieldOrProp(modelConfig, "numThreads", 2)
+            setBooleanFieldOrProp(modelConfig, "debug", false)
+            setFieldOrProp(modelConfig, "transducer", transducer)
+
+            val recognizerConfig = recognizerConfigClass.getDeclaredConstructor().newInstance()
+            setFieldOrProp(recognizerConfig, "featConfig", featConfig)
+            setFieldOrProp(recognizerConfig, "modelConfig", modelConfig)
+            setBooleanFieldOrProp(recognizerConfig, "enableEndpoint", false)
+
+            val ctor = recognizerClass.getConstructor(
+                android.content.res.AssetManager::class.java,
+                recognizerConfigClass
+            )
+            ctor.newInstance(null, recognizerConfig)
+        }.getOrNull()
+    }
+
     private fun createOfflineRecognizerViaReflection(files: DetectedModelFiles): Any? {
         val pkg = "com.k2fsa.sherpa.onnx"
         val recognizerClass = Class.forName("$pkg.OfflineRecognizer")
@@ -285,7 +339,6 @@ class SherpaOnnxEngine : SpeechEngine {
             setStringFieldOrProp(transducer, "joiner", files.joiner!!.absolutePath)
             setFieldOrProp(modelConfig, "transducer", transducer)
         } else if (files.singleModel != null) {
-            // Support single-file Nemo CTC / SenseVoice / Paraformer / Zipformer ONNX models
             val singleName = files.singleModel.name.lowercase()
             val subClassName = when {
                 singleName.contains("paraformer") -> "OfflineParaformerModelConfig"
@@ -316,14 +369,29 @@ class SherpaOnnxEngine : SpeechEngine {
     private fun decodeWithReflection(recognizer: Any, pcm: ShortArray, durationMs: Long): TranscriptionResult {
         return try {
             val floatSamples = FloatArray(pcm.size) { i -> pcm[i] / 32768.0f }
-            val stream = recognizer.javaClass.getMethod("createStream").invoke(recognizer)
-                ?: return TranscriptionResult("", false, "Sherpa-ONNX stream তৈরি হয়নি।", durationMs)
+            val stream = if (isOnlineRecognizer) {
+                recognizer.javaClass.getMethod("createStream", String::class.java).invoke(recognizer, "")
+            } else {
+                recognizer.javaClass.getMethod("createStream").invoke(recognizer)
+            } ?: return TranscriptionResult("", false, "Sherpa-ONNX stream তৈরি হয়নি।", durationMs)
 
             try {
                 stream.javaClass
                     .getMethod("acceptWaveform", FloatArray::class.java, Int::class.javaPrimitiveType)
                     .invoke(stream, floatSamples, AudioRecorderHelper.SAMPLE_RATE)
-                recognizer.javaClass.getMethod("decode", stream.javaClass).invoke(recognizer, stream)
+                if (isOnlineRecognizer) {
+                    stream.javaClass
+                        .getMethod("acceptWaveform", FloatArray::class.java, Int::class.javaPrimitiveType)
+                        .invoke(stream, FloatArray(8000), AudioRecorderHelper.SAMPLE_RATE)
+                    stream.javaClass.getMethod("inputFinished").invoke(stream)
+                    val isReadyMethod = recognizer.javaClass.getMethod("isReady", stream.javaClass)
+                    val decodeMethod = recognizer.javaClass.getMethod("decode", stream.javaClass)
+                    while (isReadyMethod.invoke(recognizer, stream) as? Boolean == true) {
+                        decodeMethod.invoke(recognizer, stream)
+                    }
+                } else {
+                    recognizer.javaClass.getMethod("decode", stream.javaClass).invoke(recognizer, stream)
+                }
                 val resultObj = recognizer.javaClass.getMethod("getResult", stream.javaClass).invoke(recognizer, stream)
                 val rawText = runCatching {
                     resultObj?.javaClass?.getMethod("getText")?.invoke(resultObj) as? String
@@ -387,8 +455,13 @@ class SherpaOnnxEngine : SpeechEngine {
 
     private fun isSherpaClassAvailable(): Boolean {
         return runCatching {
-            Class.forName("com.k2fsa.sherpa.onnx.OfflineRecognizer")
+            Class.forName("com.k2fsa.sherpa.onnx.OnlineRecognizer")
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            runCatching {
+                Class.forName("com.k2fsa.sherpa.onnx.OfflineRecognizer")
+                true
+            }.getOrDefault(false)
+        }
     }
 }
